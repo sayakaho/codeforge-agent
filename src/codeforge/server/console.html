@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CodeForge Control Plane</title>
+  <style>
+    :root {
+      --bg: #0d1016;
+      --panel: #151a24;
+      --panel-alt: #1b2230;
+      --border: #2a3346;
+      --text: #e6ecf5;
+      --muted: #8b97ad;
+      --accent: #5b9dff;
+      --green: #38c172;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      min-height: 100vh;
+    }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    main {
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      overflow-x: hidden;
+    }
+    h1 { font-size: 18px; margin: 0; letter-spacing: 0.3px; }
+    h2 { font-size: 13px; text-transform: uppercase; color: var(--muted); margin: 0 0 8px 0; letter-spacing: 0.8px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    input, textarea {
+      width: 100%;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      padding: 8px 10px;
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+    button {
+      background: var(--accent);
+      color: #08101c;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button.secondary { background: var(--panel-alt); color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: var(--red); color: #fff; }
+    button.success { background: var(--green); color: #06140c; }
+    .run-item {
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel-alt);
+      cursor: pointer;
+      margin-bottom: 8px;
+    }
+    .run-item.active { border-color: var(--accent); }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-family: var(--mono);
+      background: #222c3f;
+      color: var(--accent);
+    }
+    .badge.completed { background: rgba(56,193,114,.18); color: var(--green); }
+    .badge.failed, .badge.aborted { background: rgba(239,68,68,.18); color: var(--red); }
+    .badge.awaiting_approval { background: rgba(245,158,11,.2); color: var(--amber); }
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px;
+    }
+    .metric {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+    }
+    .metric .label { font-size: 11px; color: var(--muted); }
+    .metric .val { font-size: 18px; font-weight: 700; font-family: var(--mono); margin-top: 4px; }
+    .timeline {
+      max-height: 380px;
+      overflow-y: auto;
+      font-family: var(--mono);
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .evt-row {
+      background: var(--panel-alt);
+      border-left: 3px solid var(--accent);
+      padding: 8px 10px;
+      border-radius: 4px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .evt-row.policy { border-left-color: var(--amber); }
+    .evt-row.error { border-left-color: var(--red); }
+    .evt-row.verify { border-left-color: var(--green); }
+    pre.diff {
+      background: #090c11;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      max-height: 300px;
+      overflow: auto;
+      font-family: var(--mono);
+      font-size: 12px;
+      margin: 0;
+    }
+    .approval-box {
+      border: 1px solid var(--amber);
+      background: rgba(245,158,11,.08);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .row-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <aside>
+    <div>
+      <h1>CodeForge Control Plane</h1>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px;">Hardened Docker Sandbox &amp; MCP Coding Agent</div>
+    </div>
+
+    <div class="card">
+      <h2>Submit Run</h2>
+      <input id="wsInput" placeholder="Workspace path (e.g. /path/to/repo)" />
+      <textarea id="taskInput" rows="3" placeholder="Describe the coding task..."></textarea>
+      <input id="verifyInput" placeholder="Verify command (optional, e.g. pytest -q)" />
+      <button onclick="submitRun()">Launch Agent Run</button>
+    </div>
+
+    <div style="flex:1;overflow-y:auto;">
+      <h2>Recent Runs</h2>
+      <div id="runsList"></div>
+    </div>
+  </aside>
+
+  <main>
+    <div id="approvalBanner"></div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+        <div>
+          <h2 id="activeRunId">No Run Selected</h2>
+          <div id="activeTask" style="font-size:14px;">Select or launch a run from the left panel.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <span id="activeState" class="badge">idle</span>
+          <button class="secondary" onclick="cancelActiveRun()">Cancel</button>
+        </div>
+      </div>
+      <div class="metrics-grid" style="margin-top:14px;" id="metricsGrid"></div>
+    </div>
+
+    <div class="card">
+      <h2>Live Event-Sourced Timeline (SSE)</h2>
+      <div class="timeline" id="timeline"></div>
+    </div>
+
+    <div class="card">
+      <h2>Shadow-Git Unified Diff</h2>
+      <pre class="diff" id="diffView">No diff recorded yet.</pre>
+    </div>
+  </main>
+
+  <script>
+    let activeRunId = null;
+    let sse = null;
+
+    async function fetchJSON(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { "Content-Type": "application/json" },
+        ...opts,
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    }
+
+    async function refreshRuns() {
+      const runs = await fetchJSON("/api/runs");
+      const container = document.getElementById("runsList");
+      container.innerHTML = runs.map(r => `
+        <div class="run-item ${r.run_id === activeRunId ? "active" : ""}" onclick="selectRun('${r.run_id}')">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-family:var(--mono);font-size:12px;">${r.run_id}</strong>
+            <span class="badge ${r.state}">${r.state}</span>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            ${escapeHtml(r.task)}
+          </div>
+        </div>
+      `).join("");
+      await refreshApprovals();
+    }
+
+    async function refreshApprovals() {
+      const pending = await fetchJSON("/api/approvals");
+      const banner = document.getElementById("approvalBanner");
+      if (!pending.length) { banner.innerHTML = ""; return; }
+      banner.innerHTML = pending.map(a => `
+        <div class="approval-box">
+          <strong>HITL Approval Required [${escapeHtml(a.rule_id)}] (risk=${a.risk_score})</strong>
+          <div style="font-family:var(--mono);font-size:12px;margin-top:4px;">${escapeHtml(a.action_type)}: ${escapeHtml(a.target)}</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">${escapeHtml(a.reason)}</div>
+          <div class="row-actions">
+            <button class="success" onclick="decideApproval('${a.request_id}', true, false)">Approve Once</button>
+            <button onclick="decideApproval('${a.request_id}', true, true)">Approve Session</button>
+            <button class="danger" onclick="decideApproval('${a.request_id}', false, false)">Reject</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function decideApproval(reqId, approved, sessionScope) {
+      await fetchJSON(`/api/approvals/${reqId}`, {
+        method: "POST",
+        body: JSON.stringify({ approved, session_scope: sessionScope }),
+      });
+      await refreshApprovals();
+    }
+
+    async function submitRun() {
+      const workspace_path = document.getElementById("wsInput").value.trim();
+      const task = document.getElementById("taskInput").value.trim();
+      const verifyRaw = document.getElementById("verifyInput").value.trim();
+      if (!workspace_path || !task) return alert("Workspace path and task are required.");
+      const verify_commands = verifyRaw ? [verifyRaw] : [];
+      const rec = await fetchJSON("/api/runs", {
+        method: "POST",
+        body: JSON.stringify({ workspace_path, task, verify_commands }),
+      });
+      await refreshRuns();
+      selectRun(rec.run_id);
+    }
+
+    async function cancelActiveRun() {
+      if (!activeRunId) return;
+      await fetchJSON(`/api/runs/${activeRunId}/cancel`, { method: "POST" });
+      await loadRunDetails(activeRunId);
+    }
+
+    async function selectRun(runId) {
+      activeRunId = runId;
+      document.getElementById("timeline").innerHTML = "";
+      if (sse) sse.close();
+      await loadRunDetails(runId);
+
+      sse = new EventSource(`/api/runs/${runId}/events`);
+      sse.onmessage = () => {};
+      const types = [
+        "run_created","state_transition","repo_indexed","plan_created","llm_call",
+        "tool_called","tool_result","policy_evaluated","approval_requested","approval_resolved",
+        "checkpoint_created","rollback_executed","verification_completed","stuck_detected",
+        "reflection_generated","run_finished","error"
+      ];
+      for (const t of types) {
+        sse.addEventListener(t, async (e) => {
+          const ev = JSON.parse(e.data);
+          appendEvent(ev);
+          await loadRunDetails(runId);
+          await refreshApprovals();
+        });
+      }
+      await refreshRuns();
+    }
+
+    async function loadRunDetails(runId) {
+      const rec = await fetchJSON(`/api/runs/${runId}`);
+      document.getElementById("activeRunId").textContent = rec.run_id;
+      document.getElementById("activeTask").textContent = rec.task;
+      const badge = document.getElementById("activeState");
+      badge.textContent = rec.state;
+      badge.className = `badge ${rec.state}`;
+
+      const m = rec.metrics || {};
+      const u = m.usage || {};
+      const cards = [
+        ["Steps", m.steps_executed ?? 0],
+        ["Tool Calls", `${m.tool_calls_total ?? 0} (${m.tool_calls_failed ?? 0} err)`],
+        ["Policy Denials", m.policy_denials ?? 0],
+        ["Rollbacks", m.rollbacks_executed ?? 0],
+        ["Tokens", (u.prompt_tokens || 0) + (u.completion_tokens || 0)],
+        ["Cost (USD)", `$${(u.cost_usd || 0).toFixed(4)}`],
+      ];
+      document.getElementById("metricsGrid").innerHTML = cards.map(([k, v]) => `
+        <div class="metric"><div class="label">${k}</div><div class="val">${v}</div></div>
+      `).join("");
+
+      const diffText = (rec.final_diff && rec.final_diff.unified_diff) || "No diff recorded yet.";
+      document.getElementById("diffView").textContent = diffText;
+    }
+
+    function appendEvent(ev) {
+      const box = document.getElementById("timeline");
+      const cls = ev.event_type.includes("error") || ev.event_type.includes("stuck")
+        ? "error"
+        : ev.event_type.includes("policy") || ev.event_type.includes("approval")
+        ? "policy"
+        : ev.event_type.includes("verification")
+        ? "verify"
+        : "";
+      const div = document.createElement("div");
+      div.className = `evt-row ${cls}`;
+      div.textContent = `#${ev.seq} [${ev.state}] ${ev.event_type}  ${JSON.stringify(ev.payload)}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    refreshRuns();
+    setInterval(refreshRuns, 5000);
+  </script>
+</body>
+</html>
